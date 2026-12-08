@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7
+      - run: pip install faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7 imageio-ffmpeg==0.6.0
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p result
           python - <<'PY'
-          import json, hashlib, unicodedata, math, subprocess, numpy as np
+          import json, hashlib, unicodedata, math, subprocess, numpy as np, imageio_ffmpeg
           from pathlib import Path
           from opencc import OpenCC
           from faster_whisper import WhisperModel
@@ -44,7 +44,7 @@ jobs:
           assert report["selected_voices"]==[task["voice"]]
           assert sha(path.read_bytes())==report["items"][0]["sha256"]
           model=WhisperModel("base",device="cpu",compute_type="int8",cpu_threads=2)
-          raw_pcm=subprocess.run(["ffmpeg","-v","error","-xerror","-i",str(path),"-ac","1","-ar","16000","-f","f32le","-"],check=True,capture_output=True,timeout=90).stdout
+          raw_pcm=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-xerror","-i",str(path),"-ac","1","-ar","16000","-f","f32le","-"],check=True,capture_output=True,timeout=90).stdout
           wave=np.frombuffer(raw_pcm,dtype="<f4").copy()
           assert wave.size and np.isfinite(wave).all()
           segments,info=model.transcribe(wave,language="zh",beam_size=5,word_timestamps=True,condition_on_previous_text=False)
