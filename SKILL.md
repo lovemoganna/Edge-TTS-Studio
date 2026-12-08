@@ -19,3 +19,7 @@ Use for public Mandarin narration requested in ChatGPT web. Do not submit confid
 
 ## Evidence
 Initial verified synthesis: run 47972811187. ChatGPT Issue entry: issue 1 / run 47973412986 (synthesis and loudness passed, ASR failed). ASR decode fix: run 47973547994 produced real transcripts, but script mismatch caused false-positive CER. Latest validation must be checked independently.
+
+## Create-only web request protocol
+
+Preferred for the authorized web runner: create one immutable public request at requests/<stable-id>.json using the contents create API (no update). Schema 1: id, text, voice, rate, pitch, volume. Record commit SHA, then look up the matching push run and edge-tts-web-audio artifact; verify request.json hashes, ID and commit. Retry only by read-only reconciliation of the same path; no blind replay. Public Git history is permanent. Existing Issue and manual workflows remain compatible.
