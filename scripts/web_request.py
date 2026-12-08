@@ -53,7 +53,11 @@ def main():
     receipt={"id":task_id,"commit":commit,"request_sha256":hashlib.sha256(raw).hexdigest(),"text_sha256":hashlib.sha256(task["text"].encode()).hexdigest(),"voice":task["voice"],"rate":task["rate"],"pitch":task["pitch"],"volume":task["volume"]}
     (out/"request.json").write_text(json.dumps(receipt,ensure_ascii=False,indent=2),encoding="utf-8")
     env={**os.environ,**{"TTS_"+k.upper():task[k] for k in ("text","voice","rate","pitch","volume")}}
-    for args in (["scripts/synthesize.py"],["scripts/quality.py"],["scripts/quality.py","--asr"]):
-        subprocess.run([sys.executable,*args],env=env,check=True)
+    subprocess.run([sys.executable,"scripts/synthesize.py"],env=env,check=True)
+    # Both checks consume the original; a loudness review must not suppress ASR.
+    codes=[subprocess.run([sys.executable,"scripts/quality.py",*args],env=env,check=False).returncode
+           for args in ([],["--asr"])]
+    if any(codes):
+        raise SystemExit(1)
 if __name__=="__main__":
     main()

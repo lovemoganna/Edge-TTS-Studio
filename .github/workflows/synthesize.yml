@@ -40,7 +40,7 @@ jobs:
   synthesize:
     if: >-
       github.event_name != 'issues' || (github.event.issue.user.id == 31183446 && startsWith(github.event.issue.title, 'TTS: '))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -50,11 +50,16 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install -r requirements.txt
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update -qq
+            timeout 180s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Generate and verify actual audio
+        id: speech
         env:
           TTS_TEXT: ${{ github.event_name == 'issues' && github.event.issue.body || inputs.text }}
           TTS_EVENT: ${{ github.event_name }}
@@ -72,8 +77,10 @@ jobs:
       - name: Match loudness for audition
         run: python scripts/quality.py
       - name: Install independent ASR
+        if: ${{ !cancelled() && steps.speech.outcome == 'success' }}
         run: python -m pip install faster-whisper==1.2.1
       - name: Verify transcript
+        if: ${{ !cancelled() && steps.speech.outcome == 'success' }}
         env:
           TTS_TEXT: ${{ github.event_name == 'issues' && github.event.issue.body || inputs.text }}
         run: python scripts/quality.py --asr
