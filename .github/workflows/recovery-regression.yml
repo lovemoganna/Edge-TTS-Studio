@@ -1,0 +1,66 @@
+name: Voiceover recovery regression (candidate)
+on:
+  push:
+    branches: [fix/voiceover-quality-recovery]
+    paths: ['.github/workflows/recovery-regression.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    if: github.event.sender.id == 31183446
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        run: |
+          python -m pip install -r requirements.txt faster-whisper==1.2.1
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            timeout 90s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 update -qq
+            timeout 180s sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 install -y --no-install-recommends ffmpeg
+          fi
+      - name: Unit and audio regression tests
+        run: python -m unittest discover -s tests -v
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48085081363'
+          name: edge-tts-web-audio
+          path: output
+      - name: Verify immutable source and resume checks only
+        run: |
+          python - <<'PY'
+          import hashlib,json,os,subprocess,sys
+          from pathlib import Path
+          out=Path("output")
+          raw=Path("requests/shouxuzhen-20261208-yunxi-01.json").read_bytes()
+          task=json.loads(raw)
+          receipt=json.loads((out/"request.json").read_text())
+          report=json.loads((out/"report.json").read_text())
+          assert receipt["id"]==task["id"]
+          assert receipt["commit"]=="108983c0457408e9b1a36d65d8dc1352f5452fc2"
+          assert hashlib.sha256(raw).hexdigest()==receipt["request_sha256"]
+          assert hashlib.sha256(task["text"].encode()).hexdigest()==receipt["text_sha256"]==report["text_sha256"]
+          for k in ("voice","rate","pitch","volume"):
+              assert receipt[k]==task[k]==report["settings"][k]
+          assert report["selected_voices"]==[task["voice"]]
+          for item in report["items"]:
+              assert item["status"]=="passed"
+              assert hashlib.sha256((out/item["file"]).read_bytes()).hexdigest()==item["sha256"]
+          env={**os.environ,**{"TTS_"+k.upper():task[k] for k in ("text","voice","rate","pitch","volume")}}
+          codes=[subprocess.run([sys.executable,"scripts/quality.py",*args],env=env).returncode for args in ([],["--asr"])]
+          print("Quality exit codes:",codes)
+          raise SystemExit(1 if any(codes) else 0)
+          PY
+      - name: Upload recovered artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovered-voiceover
+          path: output/
+          if-no-files-found: warn
+          retention-days: 3
