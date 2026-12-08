@@ -1,5 +1,23 @@
 # Edge TTS Studio
 
-中文旁白合成与音色试听工具。使用 Microsoft Edge 在线语音服务（非官方第三方接口），无需本地 GPU。
+中文旁白合成与音色试听工具。无需本地 GPU 或 API Key；使用 [edge-tts](https://github.com/rany2/edge-tts) 调用 Microsoft Edge 在线语音服务（非官方接口，可能限流或停止工作，须遵守服务条款）。
 
-初始版本正在通过 GitHub Actions 验证；是否可用以真实音频产物为准。
+## 网页使用
+
+1. 打开 [合成工作流](https://github.com/lovemoganna/Edge-TTS-Studio/actions/workflows/synthesize.yml)。
+2. 点击 Run workflow，填写文稿、音色、语速、音调、音量。默认 `all-female` 自动枚举当前 zh-CN 女声音色。
+3. 打开本次运行，下载 `edge-tts-audio` Artifact ZIP。解压后打开 index.html 即可试听、下载各 MP3；report.json 记录逐项检测结果。
+
+**这是公开仓库。不要输入个人信息、公司内部文稿或其他敏感内容。** 手动输入及产物可能公开。自动测试只使用固定公开示例。产物保留 3 天；不提交音频到 Git 历史。
+
+## 本地使用（可选）
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests
+python scripts/synthesize.py
+```
+
+需要 PATH 中的 ffmpeg、ffprobe。可用环境变量 TTS_TEXT、TTS_VOICE、TTS_RATE、TTS_PITCH、TTS_VOLUME 配置。音色由服务实时枚举。每个音色使用同一文本和参数；不强行修改响度，报告实际测量值。未通过解码或静音检测的音频不标记为成功。任何失败均保留报告和其他有效样本。自然度、准确发音和韵律须人工试听或另行 ASR 验证，信号检测不能代替。
+
+当前版本是 GitHub 网页工作流入口，不是已部署的独立实时网站，也未提供 ChatGPT 自动触发接口。
