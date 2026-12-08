@@ -24,6 +24,11 @@ def cer(expected, actual):
         row=next_row
     return row[-1]/max(1,len(a))
 
+def chinese_cer(expected, actual):
+    from opencc import OpenCC
+    converter=OpenCC("t2s")
+    return cer(converter.convert(expected),converter.convert(actual))
+
 def match_gain(lufs, peak, target=-20):
     lufs,peak=float(lufs),float(peak)
     if not all(map(math.isfinite,(lufs,peak))):
@@ -48,7 +53,7 @@ def main():
             if hashlib.sha256(expected.encode()).hexdigest()!=source["text_sha256"]:
                 raise ValueError("Source text hash mismatch")
             model=WhisperModel("base",device="cpu",compute_type="int8",cpu_threads=2)
-            result.update(model="faster-whisper/base",threshold=0.05,manual_checks=["naturalness","pronunciation","semantic_delivery"])
+            result.update(model="faster-whisper/base",normalization="OpenCC t2s, NFKC, ignore punctuation and whitespace",threshold=0.05,manual_checks=["naturalness","pronunciation","semantic_delivery"])
         for item in source["items"]:
             if item["status"]!="passed":
                 result["items"].append({"voice":item["voice"],"status":"blocked","reason":"synthesis failed"})
@@ -66,8 +71,10 @@ def main():
                         raise ValueError("Invalid decoded speech")
                     segments,info=model.transcribe(wave,language="zh",beam_size=5,condition_on_previous_text=False)
                     transcript="".join(s.text for s in segments)
-                    error=cer(expected,transcript)
-                    record.update(transcript=transcript,cer=error,status="passed" if error<=0.05 else "review")
+                    from opencc import OpenCC
+                    normalized=OpenCC("t2s").convert(transcript)
+                    error=chinese_cer(expected,transcript)
+                    record.update(transcript=transcript,normalized_transcript=normalized,raw_cer=cer(expected,transcript),cer=error,manual_review_required=error>0,status="passed" if error<=0.05 else "review")
                 else:
                     gain=match_gain(item["integrated_lufs"],item["true_peak_dbtp"])
                     wav=out/(path.stem+"-matched.wav")

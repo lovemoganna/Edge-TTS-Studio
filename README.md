@@ -29,3 +29,9 @@ python scripts/synthesize.py
 ## ChatGPT 自动提交入口（公开文稿）
 
 仓库所有者可通过 GitHub Issue 创建语音任务：标题 `TTS: all-female` 或 `TTS: zh-CN-XiaoxiaoNeural`，正文仅放公开旁白。仅处理所有者本人新建的 Issue；禁止输入敏感内容。到 Actions 查看对应 issues 事件的运行和 Artifact。无须向浏览器暴露 GitHub Token。此入口依赖 GitHub 的实际事件投递。
+
+### 中文 ASR 评分口径
+
+保留原始转录和 raw_cer；使用 OpenCC t2s 对参考文稿及转录统一简体，再计算忽略标点、空白的 CER。不忽略真实词语差异。CER ≤ 5% 仅代表初筛通过，任何非零 CER 都需人工复核；自然度、发音、情绪仍须人工试听。Issue 入口只处理公开文稿。
+
+复用入口见 [SKILL.md](SKILL.md)。
