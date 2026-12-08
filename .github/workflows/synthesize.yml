@@ -7,6 +7,8 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'requirements.txt'
+  issues:
+    types: [opened]
   workflow_dispatch:
     inputs:
       text:
@@ -36,6 +38,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthesize:
+    if: github.event_name != 'issues' || (github.event.issue.user.id == 31183446 && startsWith(github.event.issue.title, 'TTS: '))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -52,12 +55,27 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Generate and verify actual audio
         env:
-          TTS_TEXT: ${{ inputs.text }}
+          TTS_TEXT: ${{ github.event_name == 'issues' && github.event.issue.body || inputs.text }}
+          TTS_EVENT: ${{ github.event_name }}
+          TTS_TITLE: ${{ github.event.issue.title }}
           TTS_VOICE: ${{ inputs.voice }}
           TTS_RATE: ${{ inputs.rate }}
           TTS_PITCH: ${{ inputs.pitch }}
           TTS_VOLUME: ${{ inputs.volume }}
-        run: python scripts/synthesize.py
+        run: |
+          if [ "$TTS_EVENT" = issues ]; then
+            test -n "$TTS_TEXT"
+            export TTS_VOICE="${TTS_TITLE#TTS: }"
+          fi
+          python scripts/synthesize.py
+      - name: Match loudness for audition
+        run: python scripts/quality.py
+      - name: Install independent ASR
+        run: python -m pip install faster-whisper==1.2.1
+      - name: Verify transcript
+        env:
+          TTS_TEXT: ${{ github.event_name == 'issues' && github.event.issue.body || inputs.text }}
+        run: python scripts/quality.py --asr
       - name: Upload audio and report
         if: always()
         uses: actions/upload-artifact@v4

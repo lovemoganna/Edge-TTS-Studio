@@ -21,3 +21,11 @@ python scripts/synthesize.py
 需要 PATH 中的 ffmpeg、ffprobe。可用环境变量 TTS_TEXT、TTS_VOICE、TTS_RATE、TTS_PITCH、TTS_VOLUME 配置。音色由服务实时枚举。每个音色使用同一文本和参数；不强行修改响度，报告实际测量值。未通过解码或静音检测的音频不标记为成功。任何失败均保留报告和其他有效样本。自然度、准确发音和韵律须人工试听或另行 ASR 验证，信号检测不能代替。
 
 当前版本是 GitHub 网页工作流入口，不是已部署的独立实时网站，也未提供 ChatGPT 自动触发接口。
+
+## 质量验收 v2
+
+原始 MP3 不修改。每个样本增加 -20 LUFS 匹配 WAV（真峰值上限 -1 dBTP），audition.json 记录实际响度。ASR 使用 CPU faster-whisper/base，不调用付费 API，按忽略标点的字错误率 CER ≤ 5% 初筛，asr.json 留存转录。未达标会使工作流失败并保留音频和报告，不自动覆盖或重试。ASR 可能误识别，不能代替人工试听。
+
+## ChatGPT 自动提交入口（公开文稿）
+
+仓库所有者可通过 GitHub Issue 创建语音任务：标题 `TTS: all-female` 或 `TTS: zh-CN-XiaoxiaoNeural`，正文仅放公开旁白。仅处理所有者本人新建的 Issue；禁止输入敏感内容。到 Actions 查看对应 issues 事件的运行和 Artifact。无须向浏览器暴露 GitHub Token。此入口依赖 GitHub 的实际事件投递。
