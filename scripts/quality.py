@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import sys
+import subprocess
 import unicodedata
 from synthesize import command, inspect_audio, settings
 
@@ -58,7 +59,12 @@ def main():
                 if hashlib.sha256(path.read_bytes()).hexdigest()!=item["sha256"]:
                     raise ValueError("Source audio hash mismatch")
                 if args.asr:
-                    segments,info=model.transcribe(str(path),language="zh",beam_size=5,condition_on_previous_text=False)
+                    import numpy as np
+                    raw=subprocess.run(["ffmpeg","-v","error","-i",str(path),"-ac","1","-ar","16000","-f","f32le","-"],check=True,capture_output=True,timeout=90).stdout
+                    wave=np.frombuffer(raw,dtype="<f4").copy()
+                    if not wave.size or not np.isfinite(wave).all():
+                        raise ValueError("Invalid decoded speech")
+                    segments,info=model.transcribe(wave,language="zh",beam_size=5,condition_on_previous_text=False)
                     transcript="".join(s.text for s in segments)
                     error=cer(expected,transcript)
                     record.update(transcript=transcript,cer=error,status="passed" if error<=0.05 else "review")
