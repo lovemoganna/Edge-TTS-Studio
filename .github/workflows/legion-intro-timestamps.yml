@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p result
           python - <<'PY'
-          import json, hashlib, unicodedata, math
+          import json, hashlib, unicodedata, math, subprocess, numpy as np
           from pathlib import Path
           from opencc import OpenCC
           from faster_whisper import WhisperModel
@@ -44,7 +44,10 @@ jobs:
           assert report["selected_voices"]==[task["voice"]]
           assert sha(path.read_bytes())==report["items"][0]["sha256"]
           model=WhisperModel("base",device="cpu",compute_type="int8",cpu_threads=2)
-          segments,info=model.transcribe(str(path),language="zh",beam_size=5,word_timestamps=True,condition_on_previous_text=False)
+          raw_pcm=subprocess.run(["ffmpeg","-v","error","-xerror","-i",str(path),"-ac","1","-ar","16000","-f","f32le","-"],check=True,capture_output=True,timeout=90).stdout
+          wave=np.frombuffer(raw_pcm,dtype="<f4").copy()
+          assert wave.size and np.isfinite(wave).all()
+          segments,info=model.transcribe(wave,language="zh",beam_size=5,word_timestamps=True,condition_on_previous_text=False)
           segs=[{"start":s.start,"end":s.end,"text":s.text,"words":[{"start":w.start,"end":w.end,"text":w.word,"probability":w.probability} for w in (s.words or [])]} for s in segments]
           words=[w for s in segs for w in s["words"]]
           assert words and all(math.isfinite(w["start"]) and math.isfinite(w["end"]) and 0<=w["start"]<=w["end"]<=info.duration+0.1 for w in words)
