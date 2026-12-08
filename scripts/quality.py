@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 import sys
 import subprocess
@@ -34,6 +35,28 @@ def match_gain(lufs, peak, target=-20):
     if not all(map(math.isfinite,(lufs,peak))):
         raise ValueError("Non-finite audio metrics")
     return min(target-lufs,-1-peak)
+
+def loudness_ok(metrics):
+    return abs(float(metrics["integrated_lufs"])+20)<=0.5 and float(metrics["true_peak_dbtp"])<=-1
+
+def match_audio(path, wav, item):
+    # Preserve the original. Use transparent gain where it can meet both gates.
+    gain=match_gain(item["integrated_lufs"],item["true_peak_dbtp"])
+    command(["ffmpeg","-y","-v","error","-i",str(path),"-af",f"volume={gain:.3f}dB","-c:a","pcm_s16le",str(wav)])
+    metrics=inspect_audio(wav)
+    if loudness_ok(metrics):
+        return metrics, {"method":"linear","gain_db":gain}
+    # A peak-limited input needs dynamic normalization, not more global gain.
+    filt="loudnorm=I=-20:TP=-1.2:LRA=7"
+    stats=command(["ffmpeg","-hide_banner","-i",str(path),"-af",filt+":print_format=json","-f","null","-"]).stderr
+    measured=json.loads(re.search(r'\{\s*"input_i".*?\}',stats,re.S).group())
+    fields={"measured_I":"input_i","measured_TP":"input_tp","measured_LRA":"input_lra","measured_thresh":"input_thresh","offset":"target_offset"}
+    for key in fields.values():
+        if not math.isfinite(float(measured[key])):
+            raise ValueError("Non-finite loudness measurement")
+    filt+=":"+":".join(k+"="+measured[v] for k,v in fields.items())+":linear=false"
+    command(["ffmpeg","-y","-v","error","-i",str(path),"-af",filt,"-ar",str(item["sample_rate"]),"-c:a","pcm_s16le",str(wav)])
+    return inspect_audio(wav), {"method":"dynamic_two_pass","target_lufs":-20,"target_dbtp":-1.2}
 
 def save(path, result):
     path.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
@@ -76,12 +99,9 @@ def main():
                     error=chinese_cer(expected,transcript)
                     record.update(transcript=transcript,normalized_transcript=normalized,raw_cer=cer(expected,transcript),cer=error,manual_review_required=error>0,status="passed" if error<=0.05 else "review")
                 else:
-                    gain=match_gain(item["integrated_lufs"],item["true_peak_dbtp"])
                     wav=out/(path.stem+"-matched.wav")
-                    command(["ffmpeg","-y","-v","error","-i",str(path),"-af",f"volume={gain:.3f}dB","-c:a","pcm_s16le",str(wav)])
-                    metrics=inspect_audio(wav)
-                    ok=abs(float(metrics["integrated_lufs"])+20)<=0.5 and float(metrics["true_peak_dbtp"])<=-1
-                    record.update(metrics,file=wav.name,gain_db=gain,status="passed" if ok else "review")
+                    metrics,method=match_audio(path,wav,item)
+                    record.update(metrics,**method,file=wav.name,status="passed" if loudness_ok(metrics) else "review")
             except Exception as exc:
                 record["error"]=type(exc).__name__+": "+str(exc)[:200]
             result["items"].append(record)
