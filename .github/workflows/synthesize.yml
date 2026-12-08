@@ -38,7 +38,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthesize:
-    if: github.event_name != 'issues' || (github.event.issue.user.id == 31183446 && startsWith(github.event.issue.title, 'TTS: '))
+    if: >-
+      github.event_name != 'issues' || (github.event.issue.user.id == 31183446 && startsWith(github.event.issue.title, 'TTS: '))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
