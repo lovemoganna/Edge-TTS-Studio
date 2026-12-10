@@ -1,0 +1,69 @@
+name: Speaking task lab public narration
+on:
+  push:
+    branches: [test/legion-intro-timestamps-20261208]
+    paths: ['.github/workflows/speaking-task-lab-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install edge-tts==7.4.2 faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7 imageio-ffmpeg==0.6.0
+      - name: Generate short original public teaching narration
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import asyncio,json,hashlib,subprocess,unicodedata
+          from pathlib import Path
+          import edge_tts,imageio_ffmpeg,numpy as np
+          from faster_whisper import WhisperModel
+          from opencc import OpenCC
+          out=Path('result')
+          cues=json.loads("[[\"zh-CN-YunxiNeural\",\"背过一句英文，和用英语办成一件事，是两种不同的表现。假设你约了周二的会议，但临时有事。你的目标不是说出一个漂亮的句子，而是让对方确认新的时间。现在，不看任何范文，试着用英语提出改期。\"],[\"zh-CN-YunxiNeural\",\"先看任务条件。你周三下午两点以后有空，对方的时间还不知道。你需要说明冲突，询问可用时间，并确认最后的安排。只给关键词，不给完整答案。\"],[\"en-US-GuyNeural\",\"I can't make it on Tuesday. Are you free on Wednesday after two?\"],[\"en-US-JennyNeural\",\"I'm busy until three. Would three thirty work?\"],[\"en-US-GuyNeural\",\"Three thirty works for me. Just to confirm, Wednesday at three thirty, right?\"],[\"zh-CN-YunxiNeural\",\"这个例子展示了三种可以迁移的交际动作。提出请求，协商条件，确认结果。它们不是三条必须背诵的句子。对方可能拒绝，也可能提供一个你没有预料到的选项。\"],[\"zh-CN-YunxiNeural\",\"如果刚才说不出来，做几个对照。看懂范文但不能脱稿表达，就练主动提取。如果听到对方的时间却无法识别，就练听辨。如果单独说得很好，一遇到追问就卡住，就练真实互动。对照只能提供线索，不是医学或心理诊断。\"],[\"zh-CN-YunxiNeural\",\"不同问题要用不同的练习。缺少词汇或语法，就补充必要的知识。听辨有困难，就先盲听，再看文字找差异。表达提取慢，就看关键词说出意思，而不是反复朗读完整稿件。\"],[\"zh-CN-YunxiNeural\",\"接下来重做同一个任务。保留原来的目标，但不看范文。让同伴指出一个影响沟通的错误，再重新说一遍。比如把周三说成周四，应该优先纠正日期，而不是纠结口音。\"],[\"zh-CN-YunxiNeural\",\"现在换一个场景。你需要把维修预约改到周五上午，服务人员只能提供周六。你周六只有十点以前有空。请你询问并协商时间，不要复用刚才的完整句子。\"],[\"en-US-JennyNeural\",\"Friday is fully booked. Is Saturday an option?\"],[\"zh-CN-YunxiNeural\",\"现在由你回答。提出你的时间限制，并确认一个具体时间。\"],[\"en-US-GuyNeural\",\"Saturday could work if it's before ten. Is nine available?\"],[\"en-US-JennyNeural\",\"Yes, nine works.\"],[\"zh-CN-YunxiNeural\",\"注意，示范只是一种可能的答案。真正的练习需要同伴给出你事先不知道的信息。也可以让人工智能扮演对方，但不能把模型自动评分当成真实听者的评价。\"],[\"zh-CN-YunxiNeural\",\"用同一套标准记录结果。任务是否完成，日期时间是否准确，是否需要提示，发生误解时能否修复。先和自己的基线比较，隔天再做一次新任务。如果只在熟悉材料上进步，就不能认定能力已经迁移。\"],[\"zh-CN-YunxiNeural\",\"把这个方法推广到任何任务。初级练询问信息，中级练解释原因和协商方案，高级练论证、反驳和处理不确定性。选择你真正需要的任务，提供刚好够用的支架，逐步撤掉支架。\"],[\"zh-CN-YunxiNeural\",\"专业训练不是一套万能的时间表。你需要在理解输入、语言知识、真实输出和流利度练习之间保持平衡。每次用实际任务检验缺口，再决定下一步练什么。今天就从一个你真的需要完成的沟通任务开始。\"]]")
+          async def one(i,v,t):
+              p=out/f'cue-{i:02d}.mp3'
+              for attempt in range(2):
+                  try:
+                      await asyncio.wait_for(edge_tts.Communicate(t,v,rate='-5%').save(str(p)),timeout=45)
+                      return
+                  except Exception:
+                      if attempt:raise
+                      await asyncio.sleep(2)
+          async def synth():
+              for i,(v,t) in enumerate(cues):await one(i,v,t)
+          asyncio.run(synth())
+          model=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
+          cc=OpenCC('t2s')
+          def norm(s):return ''.join(c for c in unicodedata.normalize('NFKC',cc.convert(s)).casefold() if not c.isspace() and not unicodedata.category(c).startswith(('P','Z')))
+          def edits(a,b):
+              row=list(range(len(b)+1))
+              for i,c in enumerate(a,1):
+                  n=[i]
+                  for j,d in enumerate(b,1):n.append(min(n[-1]+1,row[j]+1,row[j-1]+(c!=d)))
+                  row=n
+              return row[-1]
+          report=[]
+          for i,(v,t) in enumerate(cues):
+              p=out/f'cue-{i:02d}.mp3'
+              raw=subprocess.check_output([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-xerror','-i',str(p),'-ac','1','-ar','16000','-f','f32le','-'],timeout=60)
+              wave=np.frombuffer(raw,dtype='<f4').copy()
+              assert wave.size and np.isfinite(wave).all()
+              segs,info=model.transcribe(wave,language='zh' if v.startswith('zh') else 'en',beam_size=5,word_timestamps=True,condition_on_previous_text=False)
+              segs=[{'text':s.text,'start':s.start,'end':s.end,'words':[{'text':w.word,'start':w.start,'end':w.end} for w in s.words or []]} for s in segs]
+              transcript=''.join(s['text'] for s in segs)
+              a,b=norm(t),norm(transcript)
+              report.append({'id':i,'voice':v,'rate':'-5%','text':t,'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'duration':len(wave)/16000,'transcript':transcript,'edit_distance':edits(a,b),'reference_chars':len(a),'cer':edits(a,b)/len(a),'segments':segs})
+          (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speaking-task-lab-voice
+          path: result/
+          retention-days: 3
