@@ -1,0 +1,69 @@
+name: Adaptive adult speaking system
+on:
+  push:
+    branches: [test/legion-intro-timestamps-20261208]
+    paths: ['.github/workflows/speak-english-system-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  speech:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install edge-tts==7.4.2 faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7 imageio-ffmpeg==0.6.0
+      - name: Generate short original public teaching narration
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import asyncio,json,hashlib,subprocess,unicodedata
+          from pathlib import Path
+          import edge_tts,imageio_ffmpeg,numpy as np
+          from faster_whisper import WhisperModel
+          from opencc import OpenCC
+          out=Path('result')
+          cues=json.loads("[[\"zh-CN-YunxiNeural\",\"开口说英语，不是一个单独的技能。你需要听懂对方，形成意思，组织语言，让别人听懂，并在交流中不断调整。训练应该针对最薄弱的环节，而不是盲目增加练习时间。\"],[\"zh-CN-YunxiNeural\",\"先设定真实目标。初级学习者要能处理日常需求，中级要能叙述经历和解释理由，高级则要能讨论抽象问题，回应异议。等级只是任务难度的参考，不是自我认证。\"],[\"zh-CN-YunxiNeural\",\"做四个对照测试。同一个问题，先看文字理解，再听声音理解；先独自回答，再与别人对话；先准备再即兴；最后换一个新问题。对照差异，找出可能的瓶颈。\"],[\"zh-CN-YunxiNeural\",\"如果看文字也不懂，先补知识。选择大致能理解的材料，学习必要的词汇、语法和表达，然后脱离原文，用自己的话传达意思。仅增加输出，不能补齐从未学过的知识。\"],[\"zh-CN-YunxiNeural\",\"如果文字能懂，声音却听不懂，先练听辨。听一句，记录听到的信息，再对照文本，定位没有识别出的词和语音。用不同说话者的新句子复测，不要只背熟录音。\"],[\"en-US-JennyNeural\",\"Could you tell me when the next train leaves?\"],[\"zh-CN-YunxiNeural\",\"如果能听懂，也能写出来，唯独实时说不出，就练提取。把提示从英文句子换成意义或图片，尝试主动说出，再核对。重复同一任务，直到表达更稳定。\"],[\"zh-CN-YunxiNeural\",\"例如解释一个变化。先写三个关键词：过去、现在、原因。关掉范文，再把这些信息连成一段话。下一轮改变对象或原因，而不是背诵上次的答案。\"],[\"en-US-GuyNeural\",\"I used to drive to work. Now I take the train because it's more convenient.\"],[\"zh-CN-YunxiNeural\",\"如果独自表达没问题，面对真人却卡住，就练交互。让对方提出你不知道的问题，练习确认意思，要求澄清，换一种说法。先从低压力对话开始，再逐渐增加难度。\"],[\"en-US-JennyNeural\",\"Do you mean it's cheaper, or that it saves time?\"],[\"en-US-GuyNeural\",\"It saves time. I don't have to look for parking.\"],[\"zh-CN-YunxiNeural\",\"如果别人反复听错某个词，就针对影响理解的发音和重音练习。先听辨差异，再尝试发音，让听者复述你的意思。目标是清楚传达，不是消除一切口音。\"],[\"zh-CN-YunxiNeural\",\"课程要有四类活动：理解有意义的输入，表达真实意思，针对语言形式学习，以及用熟悉语言发展流利度。这个框架帮助检查训练是否失衡，但没有证据证明人人必须平均分配时间。\"],[\"zh-CN-YunxiNeural\",\"每轮练习都要检验三件事：当下能不能完成任务，隔天还能不能做到，换一个陌生任务能不能迁移。记录任务完成、理解准确性、停顿和需要帮助的次数。不把语速当成唯一指标。\"],[\"zh-CN-YunxiNeural\",\"从今天开始，选一个你真实需要的沟通任务，做一次基线测试。只改变一个主要训练变量，然后复测。如果没有改善，就重新判断瓶颈。英语能力不是背出来的等级，而是能够持续完成更复杂的交流任务。\"]]")
+          async def one(i,v,t):
+              p=out/f'cue-{i:02d}.mp3'
+              for attempt in range(2):
+                  try:
+                      await asyncio.wait_for(edge_tts.Communicate(t,v,rate='-5%').save(str(p)),timeout=45)
+                      return
+                  except Exception:
+                      if attempt:raise
+                      await asyncio.sleep(2)
+          async def synth():
+              for i,(v,t) in enumerate(cues):await one(i,v,t)
+          asyncio.run(synth())
+          model=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
+          cc=OpenCC('t2s')
+          def norm(s):return ''.join(c for c in unicodedata.normalize('NFKC',cc.convert(s)).casefold() if not c.isspace() and not unicodedata.category(c).startswith(('P','Z')))
+          def edits(a,b):
+              row=list(range(len(b)+1))
+              for i,c in enumerate(a,1):
+                  n=[i]
+                  for j,d in enumerate(b,1):n.append(min(n[-1]+1,row[j]+1,row[j-1]+(c!=d)))
+                  row=n
+              return row[-1]
+          report=[]
+          for i,(v,t) in enumerate(cues):
+              p=out/f'cue-{i:02d}.mp3'
+              raw=subprocess.check_output([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-xerror','-i',str(p),'-ac','1','-ar','16000','-f','f32le','-'],timeout=60)
+              wave=np.frombuffer(raw,dtype='<f4').copy()
+              assert wave.size and np.isfinite(wave).all()
+              segs,info=model.transcribe(wave,language='zh' if v.startswith('zh') else 'en',beam_size=5,word_timestamps=True,condition_on_previous_text=False)
+              segs=[{'text':s.text,'start':s.start,'end':s.end,'words':[{'text':w.word,'start':w.start,'end':w.end} for w in s.words or []]} for s in segs]
+              transcript=''.join(s['text'] for s in segs)
+              a,b=norm(t),norm(transcript)
+              report.append({'id':i,'voice':v,'rate':'-5%','text':t,'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'duration':len(wave)/16000,'transcript':transcript,'edit_distance':edits(a,b),'reference_chars':len(a),'cer':edits(a,b)/len(a),'segments':segs})
+          (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speak-english-system-voice
+          path: result/
+          retention-days: 3
