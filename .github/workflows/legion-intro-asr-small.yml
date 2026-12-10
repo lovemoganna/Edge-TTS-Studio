@@ -1,0 +1,79 @@
+name: Independent Legion speech model comparison (candidate only)
+on:
+  push:
+    branches: [test/legion-intro-timestamps-20261208]
+    paths: ['.github/workflows/legion-intro-asr-small.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  align:
+    if: github.event.sender.id == 31183446
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7 imageio-ffmpeg==0.6.0
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '48093460081'
+          name: edge-tts-web-audio
+          path: original
+      - name: Independently transcribe immutable original
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import json, hashlib, unicodedata, math, subprocess, numpy as np, imageio_ffmpeg
+          from pathlib import Path
+          from opencc import OpenCC
+          from faster_whisper import WhisperModel
+          from faster_whisper.utils import download_model
+          original=Path("original")
+          raw=Path("requests/legion-intro-20261208-yunxi-01.json").read_bytes()
+          task=json.loads(raw)
+          req=json.loads((original/"request.json").read_text())
+          report=json.loads((original/"report.json").read_text())
+          path=original/report["items"][0]["file"]
+          sha=lambda b: hashlib.sha256(b).hexdigest()
+          assert req["commit"]=="485ce20056f92ea8a134714670e48f23f869865b"
+          assert req["id"]==task["id"] and req["request_sha256"]==sha(raw)
+          assert req["text_sha256"]==report["text_sha256"]==sha(task["text"].encode())
+          assert report["selected_voices"]==[task["voice"]]
+          assert sha(path.read_bytes())==report["items"][0]["sha256"]
+          assert sha(path.read_bytes())=="adf59825cb47e38178a23f6a60cf4af727ef499da46f0af70d47466cdd962c22"
+          model_path=Path(download_model("small"))
+          model=WhisperModel(str(model_path),device="cpu",compute_type="int8",cpu_threads=4)
+          raw_pcm=subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-xerror","-i",str(path),"-ac","1","-ar","16000","-f","f32le","-"],check=True,capture_output=True,timeout=90).stdout
+          wave=np.frombuffer(raw_pcm,dtype="<f4").copy()
+          assert wave.size and np.isfinite(wave).all()
+          segments,info=model.transcribe(wave,language="zh",beam_size=5,word_timestamps=True,condition_on_previous_text=False)
+          segs=[{"start":s.start,"end":s.end,"text":s.text,"words":[{"start":w.start,"end":w.end,"text":w.word,"probability":w.probability} for w in (s.words or [])]} for s in segments]
+          words=[w for s in segs for w in s["words"]]
+          assert words and all(math.isfinite(w["start"]) and math.isfinite(w["end"]) and 0<=w["start"]<=w["end"]<=info.duration+0.1 for w in words)
+          assert all(x["start"]<=y["start"] for x,y in zip(words,words[1:]))
+          cc=OpenCC("t2s")
+          def norm(s):
+              return "".join(c for c in unicodedata.normalize("NFKC",cc.convert(s)).casefold() if not c.isspace() and not unicodedata.category(c).startswith(("P","Z")))
+          a,b=norm(task["text"]),norm("".join(s["text"] for s in segs))
+          row=list(range(len(b)+1))
+          for i,c in enumerate(a,1):
+              nextrow=[i]
+              for j,d in enumerate(b,1):nextrow.append(min(nextrow[-1]+1,row[j]+1,row[j-1]+(c!=d)))
+              row=nextrow
+          cer=row[-1]/len(a)
+          data={"source":"faster-whisper/small","model_snapshot":model_path.name,"reference_chars":len(a),"edit_distance":row[-1],"comparison_only":True,"historical_base_cer":12/228,"normalization":"OpenCC t2s + NFKC casefold, remove whitespace/P/Z","timestamp_kind":"asr_estimated_word","audio_sha256":sha(path.read_bytes()),"text_sha256":req["text_sha256"],"duration":info.duration,"cer":cer,"transcript":"".join(s["text"] for s in segs),"segments":segs,"words":words}
+          Path("result/timestamps.json").write_text(json.dumps(data,ensure_ascii=False,indent=2))
+          print("CER",cer,"words",len(words))
+          if cer>0.05:raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legion-intro-asr-small
+          path: result/
+          if-no-files-found: warn
+          retention-days: 3
