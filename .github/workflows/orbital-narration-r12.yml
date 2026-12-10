@@ -26,7 +26,7 @@ jobs:
           from faster_whisper.utils import download_model
           from opencc import OpenCC
           out=Path('result')
-          texts=['从轨道望去，地球缓缓掠过。','不同视角，同一颗星球。']
+          texts=['在太空中，地球就在眼前。']
           voice='zh-CN-YunxiNeural'
           async def synth():
               for i,s in enumerate(texts):
@@ -60,6 +60,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: orbital-narration-r12
+          name: orbital-narration-r12-cue-revision
           path: result/
           retention-days: 3
