@@ -1,0 +1,65 @@
+name: R12 public orbital narration study
+on:
+  push:
+    branches: [test/legion-intro-timestamps-20261208]
+    paths: ['.github/workflows/orbital-narration-r12.yml']
+permissions:
+  contents: read
+jobs:
+  speech:
+    if: github.event.sender.id == 31183446
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install edge-tts==7.4.2 faster-whisper==1.2.1 opencc-python-reimplemented==0.1.7 imageio-ffmpeg==0.6.0
+      - name: Generate and verify two public narration cues
+        run: |
+          mkdir -p result
+          python - <<'PY'
+          import asyncio,json,hashlib,subprocess,unicodedata
+          from pathlib import Path
+          import edge_tts,imageio_ffmpeg,numpy as np
+          from faster_whisper import WhisperModel
+          from faster_whisper.utils import download_model
+          from opencc import OpenCC
+          out=Path('result')
+          texts=['从轨道望去，地球缓缓掠过。','不同视角，同一颗星球。']
+          voice='zh-CN-YunxiNeural'
+          async def synth():
+              for i,s in enumerate(texts):
+                  await asyncio.wait_for(edge_tts.Communicate(s,voice,rate='-5%').save(str(out/f'cue-{i}.mp3')),timeout=60)
+          asyncio.run(synth())
+          model_path=Path(download_model('small'))
+          model=WhisperModel(str(model_path),device='cpu',compute_type='int8',cpu_threads=4)
+          cc=OpenCC('t2s')
+          def norm(s):return ''.join(c for c in unicodedata.normalize('NFKC',cc.convert(s)).casefold() if not c.isspace() and not unicodedata.category(c).startswith(('P','Z')))
+          def edits(a,b):
+              row=list(range(len(b)+1))
+              for i,c in enumerate(a,1):
+                  n=[i]
+                  for j,d in enumerate(b,1):n.append(min(n[-1]+1,row[j]+1,row[j-1]+(c!=d)))
+                  row=n
+              return row[-1]
+          report={'voice':voice,'rate':'-5%','model':'faster-whisper/small','snapshot':model_path.name,'cues':[]}
+          for i,s in enumerate(texts):
+              p=out/f'cue-{i}.mp3'
+              raw=subprocess.check_output([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-xerror','-i',str(p),'-ac','1','-ar','16000','-f','f32le','-'],timeout=60)
+              wave=np.frombuffer(raw,dtype='<f4').copy()
+              assert wave.size and np.isfinite(wave).all()
+              segs,info=model.transcribe(wave,language='zh',beam_size=5,word_timestamps=True,condition_on_previous_text=False)
+              segs=[{'text':x.text,'start':x.start,'end':x.end,'words':[{'text':w.word,'start':w.start,'end':w.end} for w in x.words or []]} for x in segs]
+              transcript=''.join(x['text'] for x in segs)
+              a,b=norm(s),norm(transcript)
+              report['cues'].append({'id':i,'text':s,'text_sha256':hashlib.sha256(s.encode()).hexdigest(),'file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'duration':len(wave)/16000,'transcript':transcript,'reference_chars':len(a),'edit_distance':edits(a,b),'cer':edits(a,b)/len(a),'segments':segs})
+          (out/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+          print(json.dumps(report,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orbital-narration-r12
+          path: result/
+          retention-days: 3
