@@ -24,7 +24,7 @@ jobs:
           from faster_whisper import WhisperModel
           from opencc import OpenCC
           out=Path('result')
-          cues=json.loads("[[\"zh-CN-YunxiNeural\",\"为什么你认识很多英语单词，却在开会时一句话也说不出来？问题可能不是知识不足，而是无法在有限时间内调用知识。\"],[\"zh-CN-YunxiNeural\",\"说话至少涉及三个过程：构思要表达的意思，提取词汇并组织句子，最后发音。它们共享有限的认知资源。边翻译边检查语法，可能让你在句子中间卡住。\"],[\"zh-CN-YunxiNeural\",\"先做诊断。用英语解释你今天解决的一个工作问题，录音六十秒。不要看稿。回听时区分三类障碍：没想清楚观点，找不到表达，或者已经说出但对方听不懂。\"],[\"zh-CN-YunxiNeural\",\"训练从一个真实沟通任务开始，而不是背一整篇文章。先准备三个信息点：发生了什么，为什么重要，下一步怎么做。\"],[\"en-US-GuyNeural\",\"We found an unusual payment pattern. We need more evidence before reaching a conclusion. I'll review the transactions and share an update.\"],[\"zh-CN-YunxiNeural\",\"接着，关闭范文，按三个关键词重新讲述。第一遍不必追求速度。第二遍修正一个关键表达，第三遍尝试减少无意义的停顿。\"],[\"zh-CN-YunxiNeural\",\"重复任务研究发现，熟悉内容有助于部分流利度指标改善。但背熟同一段话，并不证明你能应对新的问题。不要为了说得快而牺牲准确性。\"],[\"zh-CN-YunxiNeural\",\"真正的测试，是换一个问题。假设同事突然追问，你怎么确定这不是正常行为？\"],[\"en-US-JennyNeural\",\"How do you know this isn't normal activity?\"],[\"zh-CN-YunxiNeural\",\"先自己回答。必要时承认不确定，再说明你还需要什么证据。\"],[\"en-US-GuyNeural\",\"I don't know yet. We need to compare it with the customer's usual activity.\"],[\"zh-CN-YunxiNeural\",\"最后，每天用十五分钟完成一次闭环。三分钟准备和听辨，六分钟脱稿复述，四分钟追问与迁移，两分钟回听纠错。第二天用新任务复测。\"],[\"zh-CN-YunxiNeural\",\"评价进步，看三个指标：是否完成沟通任务，是否减少不必要的停顿，是否能让对方准确理解。口音不必像母语者。最终目标，是用英语处理真实问题。\"]]")
+          cues=json.loads("[[\"zh-CN-YunxiNeural\",\"先测试自己的口语。说一说今天解决的工作问题，录音一分钟，不看文字。回听时，找出具体困难：是没有想好观点，还是找不到合适的词句，或者别人无法理解？\"],[\"zh-CN-YunxiNeural\",\"每天安排十五分钟。先用三分钟准备，再用六分钟练习独立表达。接下来用四分钟回答新的问题，最后两分钟回听录音，修正错误。第二天，换一个任务再测试。\"]]")
           async def one(i,v,t):
               p=out/f'cue-{i:02d}.mp3'
               for attempt in range(2):
@@ -64,6 +64,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: speak-english-professional-voice
+          name: speak-english-professional-revision
           path: result/
           retention-days: 3
