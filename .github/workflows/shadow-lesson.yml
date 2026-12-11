@@ -1,0 +1,71 @@
+name: English Shadowing Audio
+on:
+  push:
+    branches: [main]
+    paths: ['lessons/*.json']
+  pull_request:
+    paths:
+      - '.github/workflows/shadow-lesson.yml'
+      - 'scripts/shadow_lesson.py'
+      - 'tests/test_shadow_lesson.py'
+permissions:
+  contents: write
+concurrency:
+  group: shadow-lesson-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Validate parser, security gates and regression suite
+        run: python -m unittest discover -s tests -v
+  shadow-audio:
+    if: github.event_name == 'push' && github.event.sender.id == 31183446 && github.event.forced == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout request and synthesis engine
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install synthesis dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Synthesize and inspect English sentences
+        id: audio
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+        run: python scripts/shadow_lesson.py
+      - name: Publish browser-accessible MP3s with manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.audio.outputs.release_tag }}
+        run: |
+          test -n "$TAG"
+          test -s output/manifest.json
+          ! gh release view "$TAG" >/dev/null 2>&1
+          gh release create "$TAG" output/*.mp3 \
+            --target "$GITHUB_SHA" --title "English speaking lesson $TAG" \
+            --notes-file output/manifest.json --latest=false
+      - name: Preserve diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-failure-${{ github.run_id }}
+          path: output/manifest.json
+          if-no-files-found: ignore
+          retention-days: 3
