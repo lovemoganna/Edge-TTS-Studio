@@ -3,14 +3,29 @@ on:
   push:
     branches: [main]
     paths: ['lessons/*.json']
+  pull_request:
+    paths:
+      - '.github/workflows/shadow-lesson.yml'
+      - 'scripts/shadow_lesson.py'
+      - 'tests/test_shadow_lesson.py'
 permissions:
   contents: write
 concurrency:
   group: shadow-lesson-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  validation:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate parser, security gates and regression suite
+        run: python -m unittest discover -s tests -v
   shadow-audio:
-    if: github.event.sender.id == 31183446 && github.event.forced == false
+    if: github.event_name == 'push' && github.event.sender.id == 31183446 && github.event.forced == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
